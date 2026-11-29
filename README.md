@@ -10,11 +10,7 @@
 
 如果 Scripting 提示同名脚本，选择更新或替换已有脚本。也可以在脚本设置里把本仓库设为远程来源，然后使用 Scripting 的检查更新功能。
 
-电脑更换 IP 时，在 Safari 地址栏打开以下地址以重新设置：
-
-```text
-scripting://run/CTDT%20Mobile%20Monitor?setup=1
-```
+在脚本列表运行 **CTDT Mobile Monitor** 打开设置页。点 **开启监控** 查看状态，需要时可用 **修改内网 IP** 或 **用 Safari 开启**。
 
 ## Windows
 

@@ -1,13 +1,15 @@
+import { Button, List, Navigation, NavigationStack, Script, Text, useState } from "scripting"
+
 const addressKey = "com.tnanice.ctdt-mobile-monitor.ipv4"
 const storage = { shared: true }
 
-function isIPv4(value) {
+function isIPv4(value: string) {
   const parts = value.split(".")
   return parts.length === 4 &&
     parts.every(part => /^(0|[1-9][0-9]{0,2})$/.test(part) && Number(part) <= 255)
 }
 
-async function configureAddress(previous) {
+async function configureAddress(previous: string) {
   while (true) {
     const answer = await Dialog.prompt({
       title: "設定電腦內網 IP",
@@ -21,7 +23,7 @@ async function configureAddress(previous) {
 
     const address = answer.trim()
     if (!isIPv4(address)) {
-      await Dialog.alert({ title: "請輸入有效的 IPv4 位址" })
+      await Dialog.alert({ title: "IP 格式不正確", message: "請輸入四段數字組成的 IPv4 位址。" })
       continue
     }
 
@@ -33,32 +35,49 @@ async function configureAddress(previous) {
   }
 }
 
-async function main() {
-  let view
-  try {
-    const saved = Storage.get(addressKey, storage)
-    const previous = typeof saved === "string" && isIPv4(saved) ? saved : ""
-    const editing = Script.queryParameters?.setup === "1"
-    const address = previous && !editing ? previous : await configureAddress(previous)
-    if (!address) return
+function Monitor() {
+  const saved = Storage.get<string>(addressKey, storage)
+  const [address, setAddress] = useState(
+    typeof saved === "string" && isIPv4(saved) ? saved : ""
+  )
 
-    view = new WebViewController()
-    let loaded = false
+  async function editAddress() {
+    const updated = await configureAddress(address)
+    if (updated) setAddress(updated)
+    return updated
+  }
+
+  async function openMonitor(external: boolean) {
     try {
-      loaded = await view.loadURL(`http://${address}:8765/`)
+      const host = address || await editAddress()
+      if (!host) return
+      const url = `http://${host}:8765/`
+      if (external) {
+        if (!await Safari.openURL(url)) throw new Error("無法開啟 Safari")
+      } else {
+        await Safari.present(url, false)
+      }
     } catch (error) {
-      console.log(String(error))
+      await Dialog.alert({ title: "無法開啟監控", message: String(error) })
     }
-    if (!loaded) {
-      await Dialog.alert({
-        title: "連不上電腦",
-        message: "請確認手機在同一內網、已允許 Scripting 的本機網路權限，且電腦的監控面板正在執行。若電腦 IP 已更換，請從安裝說明開啟「修改內網 IP」。"
-      })
-      return
-    }
-    await view.present({ fullscreen: true, navigationTitle: "刷本監控" })
+  }
+
+  return (
+    <NavigationStack>
+      <List navigationTitle="刷本監控">
+        <Text>{address ? `電腦 IP：${address}` : "請先設定電腦的內網 IP。"}</Text>
+        <Button title="開啟監控" action={() => openMonitor(false)} />
+        <Button title={address ? "修改內網 IP" : "設定內網 IP"} action={async () => { await editAddress() }} />
+        <Button title="用 Safari 開啟" action={() => openMonitor(true)} />
+      </List>
+    </NavigationStack>
+  )
+}
+
+async function main() {
+  try {
+    await Navigation.present({ element: <Monitor /> })
   } finally {
-    view?.dispose()
     Script.exit()
   }
 }
