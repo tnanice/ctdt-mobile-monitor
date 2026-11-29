@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>刷本監控</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #101619; color: #eff6f3; font: 16px system-ui, sans-serif }
+  main { max-width: 620px; margin: auto; padding: 24px 16px 40px }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+  h1 { margin: 0; font-size: 28px }
+  h2 { margin: 0 0 12px; font-size: 17px }
+  button { min-height: 44px; background: #223832; color: #e1f9ee; border: 1px solid #406256; border-radius: 10px; padding: 0 14px; font: inherit }
+  section { margin-top: 14px; padding: 16px; background: #192427; border: 1px solid #2c3e41; border-radius: 14px }
+  #connection, dt, #target { color: #adbfbd }
+  #status { font-size: 25px }
+  #alert, .warning { color: #ffc3a2 !important }
+  dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 }
+  dd { margin: 2px 0 0; font-size: 20px; font-variant-numeric: tabular-nums }
+  ol { padding: 0; margin: 0; list-style: none }
+  li { padding: 8px 0; border-top: 1px solid #2c3e41; font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap }
+</style>
+<main>
+  <header><h1>刷本監控</h1><button id="refresh" type="button">重新整理</button></header>
+  <p id="connection" role="status">正在連線…</p>
+  <div id="snapshot" hidden>
+    <section aria-label="目前運行狀態">
+      <strong id="status"></strong>
+      <p id="scene"></p>
+      <p id="target"></p>
+      <p id="alert" hidden></p>
+    </section>
+    <section>
+      <h2>刷本統計</h2>
+      <dl>
+        <div><dt>完成輪數</dt><dd id="loops"></dd></div>
+        <div><dt>卡死重啟</dt><dd id="stuck_restarts"></dd></div>
+        <div><dt>重連</dt><dd id="reconnects"></dd></div>
+        <div><dt>OK 彈窗</dt><dd id="oks"></dd></div>
+        <div><dt>體力球</dt><dd id="stamina_balls"></dd></div>
+      </dl>
+    </section>
+    <section><h2>最近日誌</h2><p id="no-logs" hidden>暫無日誌</p><ol id="logs"></ol></section>
+  </div>
+</main>
+<script>
+  const element = id => document.getElementById(id);
+  const show = (id, value) => { element(id).textContent = value ?? '—'; };
+  const connection = element('connection');
+  let busy = false;
+  let lastUpdate = '';
+
+  async function refresh() {
+    if (busy) return;
+    busy = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4500);
+    try {
+      const response = await fetch('/status.json', { signal: controller.signal });
+      if (!response.ok) throw new Error(response.status);
+      const data = await response.json();
+      if (!data.updated_at) {
+        connection.textContent = '等待控制台發送狀態…';
+        return;
+      }
+      lastUpdate = new Date(data.updated_at * 1000).toLocaleTimeString();
+      const stale = (response.headers.get('Date') ?
+        Date.parse(response.headers.get('Date')) : Date.now()) - data.updated_at * 1000 > 15000;
+      connection.textContent = (stale ? '控制台狀態逾時 · 上次更新 ' : '已連線 · 更新於 ') + lastUpdate;
+      connection.classList.toggle('warning', stale);
+      for (const id of ['status', 'scene', 'loops', 'alert']) show(id, data[id]);
+      element('alert').hidden = !data.alert;
+      show('target', ['MuMu ' + data.instance, data.arc, data.attribute].filter(Boolean).join(' · '));
+      for (const id of ['stuck_restarts', 'reconnects', 'oks', 'stamina_balls']) show(id, data.stats[id]);
+      const logs = data.logs.slice().reverse().map(line => {
+        const item = document.createElement('li');
+        item.textContent = line;
+        return item;
+      });
+      element('logs').replaceChildren(...logs);
+      element('no-logs').hidden = logs.length > 0;
+      element('snapshot').hidden = false;
+    } catch {
+      connection.textContent = lastUpdate ?
+        '連線中斷 · 上次更新 ' + lastUpdate : '連不上控制台，請確認電腦端已開啟手機監控。';
+      connection.classList.add('warning');
+    } finally {
+      clearTimeout(timeout);
+      busy = false;
+    }
+  }
+
+  element('refresh').addEventListener('click', refresh);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+  refresh();
+</script>
+</html>
